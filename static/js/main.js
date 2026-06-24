@@ -18,6 +18,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // DOM Elements
     const elements = {
         btnRefresh: document.getElementById('btn-refresh'),
+        btnExportCsv: document.getElementById('btn-export-csv'),
+        themeToggleBtn: document.getElementById('theme-toggle'),
         lastUpdated: document.getElementById('last-updated'),
         searchInput: document.getElementById('search-input'),
         searchClear: document.getElementById('search-clear'),
@@ -60,6 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
     init();
 
     function init() {
+        const savedTheme = localStorage.getItem('theme') || 'dark';
+        document.documentElement.setAttribute('data-theme', savedTheme);
         renderSkeletons();
         fetchReleases(false);
         setupEventListeners();
@@ -69,9 +73,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // Event Listeners Setup
     // ==========================================================================
     function setupEventListeners() {
+        // Theme Toggle
+        elements.themeToggleBtn.addEventListener('click', toggleTheme);
+
         // Refresh & Retry
         elements.btnRefresh.addEventListener('click', () => fetchReleases(true));
         elements.btnRetry.addEventListener('click', () => fetchReleases(true));
+
+        // Export CSV
+        elements.btnExportCsv.addEventListener('click', exportFilteredToCSV);
 
         // Search Input
         elements.searchInput.addEventListener('input', (e) => {
@@ -310,6 +320,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         ${update.content_html}
                     </div>
                     <div class="card-footer">
+                        <button class="btn-card-action btn-copy-trigger" data-id="${update.id}" title="Copy update content to clipboard">
+                            <i data-lucide="copy" style="width:14px; height:14px;"></i>
+                            <span>Copy</span>
+                        </button>
                         <button class="btn-card-action btn-tweet-trigger" data-id="${update.id}">
                             <i data-lucide="twitter" style="width:14px; height:14px;"></i>
                             <span>Tweet</span>
@@ -329,6 +343,24 @@ document.addEventListener('DOMContentLoaded', () => {
             card.addEventListener('click', (e) => {
                 // If user clicked an anchor link, don't trigger select card
                 if (e.target.tagName === 'A' || e.target.closest('a')) {
+                    return;
+                }
+                
+                // If user clicked the copy button inside card
+                if (e.target.closest('.btn-copy-trigger')) {
+                    e.stopPropagation();
+                    const updateId = card.dataset.id;
+                    const update = state.updates.find(u => u.id === updateId);
+                    if (update) {
+                        navigator.clipboard.writeText(update.content_text)
+                            .then(() => {
+                                showToast('Update text copied to clipboard!', 'success');
+                            })
+                            .catch(err => {
+                                console.error('Failed to copy text: ', err);
+                                showToast('Failed to copy to clipboard', 'error');
+                            });
+                    }
                     return;
                 }
                 
@@ -525,5 +557,62 @@ document.addEventListener('DOMContentLoaded', () => {
             toast.classList.remove('visible');
             setTimeout(() => toast.remove(), 300); // Wait for transition out
         }, 3500);
+    }
+
+    // ==========================================================================
+    // Export to CSV Function
+    // ==========================================================================
+    function exportFilteredToCSV() {
+        if (!state.filteredUpdates || state.filteredUpdates.length === 0) {
+            showToast('No updates to export', 'warning');
+            return;
+        }
+
+        const headers = ['ID', 'Date', 'Type', 'Content', 'Link'];
+        const csvRows = [headers.join(',')];
+
+        state.filteredUpdates.forEach(update => {
+            const values = [
+                update.id,
+                update.date,
+                update.type,
+                update.content_text,
+                update.link
+            ];
+
+            const escapedValues = values.map(val => {
+                const cleanText = (val || '').replace(/"/g, '""');
+                return `"${cleanText}"`;
+            });
+
+            csvRows.push(escapedValues.join(','));
+        });
+
+        const csvContent = csvRows.join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        
+        const timestamp = new Date().toISOString().split('T')[0];
+        link.setAttribute('href', url);
+        link.setAttribute('download', `bigquery_release_notes_${timestamp}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        showToast(`Exported ${state.filteredUpdates.length} updates to CSV!`, 'success');
+    }
+
+    // ==========================================================================
+    // Theme Toggle Function
+    // ==========================================================================
+    function toggleTheme() {
+        const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+        const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        
+        document.documentElement.setAttribute('data-theme', newTheme);
+        localStorage.setItem('theme', newTheme);
+        showToast(`Switched to ${newTheme === 'dark' ? 'Dark' : 'Light'} Mode!`, 'success');
     }
 });
